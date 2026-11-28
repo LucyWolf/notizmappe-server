@@ -1429,8 +1429,8 @@ def _speicher_stand(wer: str) -> dict:
         "standard_aus": stand["standard_aus"],
         "standard_leer": speicherorte.leer(nutzer.notizordner(wer)),
         # Was im Formular stand - ohne Passwort, das geht nie zurueck.
-        "orte": [{**{k: o[k] for k in ("kennung", "name", "art", "wirt", "freigabe",
-                                       "benutzer", "unterordner")},
+        "orte": [{**{k: o[k] for k in ("kennung", "name", "art", "wirt", "freigabe", "adresse",
+                                       "anbieter", "port", "benutzer", "unterordner") if k in o},
                   **speicherorte.zustand(wer, o["kennung"])} for o in stand["orte"]],
     }
 

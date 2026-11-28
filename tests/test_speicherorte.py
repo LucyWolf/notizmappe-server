@@ -49,8 +49,8 @@ def _fern(name, o):
     """Die "NAS" ist ein Ordner. Die Umgebung bleibt die echte - so wird auch
     geprueft, dass das Passwort darin ankommt."""
     _, umgebung = _echt_fern(name, o)
-    ziel = NAS / o["freigabe"] / o["unterordner"]
-    if o["wirt"] == "aus":
+    ziel = NAS / o.get("freigabe", o["art"]) / o["unterordner"]
+    if o.get("wirt") == "aus":
         ziel = Path("/gibtsnicht-" + o["kennung"]) / "x"      # NAS nicht erreichbar
     return str(ziel), umgebung
 
@@ -145,6 +145,37 @@ pruefe("geschrieben wird noch im Standard", b["jetzt"] == "standard")
 a = k.post("/bruecke/baum", json={"args": []}, headers=H).json()
 pruefe("das Desktop-Fenster (ohne Kopf) sieht weiter nur einen Speicher",
        "quellen" not in a and [x["name"] for x in a["notizbuecher"]] == ["Privat"], a)
+
+# --- Weitere Arten: WebDAV (Nextcloud) und SFTP ---------------------------------
+print("WebDAV und SFTP")
+for falsch, warum in (({"art": "webdav", "adresse": "https://cloud,vendor=x/"}, "Komma in der Adresse"),
+                      ({"art": "webdav", "adresse": "javascript:alert(1)"}, "keine http-Adresse"),
+                      ({"art": "webdav", "adresse": "https://c.de/a:b"}, "Doppelpunkt im Pfad"),
+                      ({"art": "sftp", "wirt": "h", "port": "99999"}, "Port gibt es nicht"),
+                      ({"art": "sftp", "wirt": "h", "port": "22;x"}, "Port mit Zeichen"),
+                      ({"art": "ftp", "wirt": "h"}, "unbekannte Art")):
+    a = k.post("/speicher", json={"benutzer": "lucy", "passwort": "x", **falsch}, headers=H)
+    pruefe(f"abgelehnt: {warum}", a.status_code == 400, a.text)
+a = k.post("/speicher", json={"art": "webdav", "adresse": "https://cloud.example.de/remote.php/dav/files/lucy/",
+                              "anbieter": "nextcloud", "benutzer": "lucy", "passwort": "app-pw",
+                              "freigabe": "dav"}, headers=H)
+pruefe("Nextcloud verbunden", a.status_code == 200 and len(a.json()["orte"]) == 2, a.text)
+dav = a.json()["orte"][1]
+pruefe("heißt ohne Namen Nextcloud und zeigt die Adresse",
+       dav["name"] == "Nextcloud" and dav["adresse"].startswith("https://cloud"), dav)
+ziel, umg = _echt_fern("lucy", speicherorte.ort("lucy", dav["kennung"]))
+pruefe("WebDAV: Adresse, Anbieter, Passwort über die Umgebung",
+       ziel == ":webdav:Notizmappe" and umg["RCLONE_WEBDAV_URL"].startswith("https://cloud")
+       and umg["RCLONE_WEBDAV_VENDOR"] == "nextcloud" and umg["RCLONE_WEBDAV_PASS"]
+       and "app-pw" not in umg["RCLONE_WEBDAV_PASS"], (ziel, umg.get("RCLONE_WEBDAV_VENDOR")))
+sftp = speicherorte.pruefen({"art": "sftp", "wirt": "server.lan", "port": "2222", "benutzer": "lucy"})
+sftp["kennung"] = "s00000000"
+ziel, umg = _echt_fern("lucy", sftp)
+pruefe("SFTP: Rechner und Port über die Umgebung",
+       ziel == ":sftp:Notizmappe" and umg["RCLONE_SFTP_HOST"] == "server.lan"
+       and umg["RCLONE_SFTP_PORT"] == "2222", (ziel, umg.get("RCLONE_SFTP_PORT")))
+a = k.post("/speicher/entfernen", json={"kennung": dav["kennung"]}, headers=H)
+pruefe("Nextcloud wieder abgehängt", a.status_code == 200 and len(a.json()["orte"]) == 1, a.text)
 
 # --- Verschieben ----------------------------------------------------------------
 print("Verschieben")

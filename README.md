@@ -357,12 +357,20 @@ Seite = JSON. Du kannst `daten/notizen/<name>` also auch einfach wegsichern oder
 mit dem Desktop-Programm öffnen, indem du den Ordner dort als Datenordner
 einstellst.
 
-## Eigene Speicher je Benutzer (NAS)
+## Eigene Speicher je Benutzer (NAS, Nextcloud, SFTP)
 
-Jeder Benutzer kann seine **eigene** NAS dazunehmen — ohne Verwalter, ohne
-Neustart, ohne Sonderrechte für den Container. Unter **Datei → Optionen →
-Speicher**: Name für die Leiste, NAS (Name oder IP), Freigabe, Ordner darin
-(Standard `Notizmappe`), Benutzer, Passwort → **Verbinden**.
+Jeder Benutzer kann eigene Speicher dazunehmen, beliebig viele — ohne
+Verwalter, ohne Neustart, ohne Sonderrechte für den Container. Unter
+**Datei → Optionen → Speicher → ＋ Speicher hinzufügen** die Art wählen:
+
+| Art | Angaben |
+|---|---|
+| NAS / Windows-Freigabe (SMB) | Rechner, Freigabe |
+| Nextcloud / WebDAV | WebDAV-Adresse (Nextcloud: Einstellungen unten links → WebDAV); mit zwei Schritten ein App-Passwort |
+| SFTP (SSH) | Rechner, Port; der Ordner gilt ab dem Heimatordner |
+
+Dazu jeweils Ordner darin (Standard `Notizmappe`), Benutzer, Passwort →
+**Verbinden**.
 
 - Ohne Einrichtung ändert sich nichts: die Notizen liegen im Standardordner
   `daten/notizen/<name>`.

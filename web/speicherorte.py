@@ -55,7 +55,11 @@ import benutzer as nutzer
 EINRICHTUNG = Path(os.environ.get("NOTIZMAPPE_EINRICHTUNG", "/einrichtung"))
 
 STANDARD = "standard"
-ARTEN = ("smb",)
+ARTEN = ("smb", "webdav", "sftp")
+# Eine Adresse fuer WebDAV: Schema, Rechner, Port, Pfad - nichts, was rclone
+# als weitere Option lesen koennte (kein Komma, kein Doppelpunkt im Pfad).
+MUSTER_ADRESSE = re.compile(r"^https?://[A-Za-z0-9.-]{1,120}(:[0-9]{1,5})?(/[A-Za-z0-9._~%@+/-]{0,200})?$")
+MUSTER_PORT = re.compile(r"^[0-9]{1,5}$")
 MUSTER_KENNUNG = re.compile(r"^s[0-9a-f]{8}$")
 MUSTER_ANZEIGE = re.compile(r"^[^\x00-\x1f/\\]{1,40}$")
 
@@ -223,7 +227,8 @@ def pruefen(rumpf: dict) -> dict:
     art = str(rumpf.get("art") or "").strip()
     if art not in ARTEN:
         raise SpeicherortFehler(f"Unbekannte Art: {art!r}")
-    anzeige = str(rumpf.get("name") or "").strip() or "NAS"
+    anzeige = (str(rumpf.get("name") or "").strip()
+               or {"smb": "NAS", "webdav": "Nextcloud", "sftp": "SFTP"}[art])
     if not MUSTER_ANZEIGE.match(anzeige):
         raise SpeicherortFehler("Der Name enthält Zeichen, die dort nicht hingehören.")
     # Ohne Unterordner wuerde die ganze Freigabe abgeglichen - und alles, was
@@ -231,17 +236,26 @@ def pruefen(rumpf: dict) -> dict:
     unter = str(rumpf.get("unterordner") or "Notizmappe").strip().strip("/")
     if ".." in unter.split("/"):
         raise SpeicherortFehler("Der Unterordner darf nicht aus der Freigabe herausführen.")
+    p = ablage._pruefe
     try:
         neu = {
             "art": art,
             "name": anzeige,
-            "wirt": ablage._pruefe(ablage.MUSTER_WIRT, rumpf.get("wirt"), "Der Name der NAS"),
-            "freigabe": ablage._pruefe(ablage.MUSTER_FREIGABE, rumpf.get("freigabe"),
-                                       "Die Freigabe"),
-            "benutzer": ablage._pruefe(ablage.MUSTER_BENUTZER, rumpf.get("benutzer"),
-                                       "Der Benutzername"),
-            "unterordner": ablage._pruefe(ablage.MUSTER_UNTER, unter, "Der Unterordner"),
+            "benutzer": p(ablage.MUSTER_BENUTZER, rumpf.get("benutzer"), "Der Benutzername"),
+            "unterordner": p(ablage.MUSTER_UNTER, unter, "Der Unterordner"),
         }
+        if art == "smb":
+            neu["wirt"] = p(ablage.MUSTER_WIRT, rumpf.get("wirt"), "Der Name der NAS")
+            neu["freigabe"] = p(ablage.MUSTER_FREIGABE, rumpf.get("freigabe"), "Die Freigabe")
+        elif art == "webdav":
+            neu["adresse"] = p(MUSTER_ADRESSE, rumpf.get("adresse"), "Die Adresse")
+            neu["anbieter"] = "nextcloud" if rumpf.get("anbieter") == "nextcloud" else "other"
+        elif art == "sftp":
+            neu["wirt"] = p(ablage.MUSTER_WIRT, rumpf.get("wirt"), "Der Rechner")
+            port = p(MUSTER_PORT, rumpf.get("port") or "22", "Der Port")
+            if not 0 < int(port) < 65536:
+                raise SpeicherortFehler("Den Port gibt es nicht.")
+            neu["port"] = port
     except ablage.AblageFehler as f:
         raise SpeicherortFehler(str(f)) from f
     return neu
@@ -301,6 +315,23 @@ def fern(name: str, o: dict) -> tuple[str, dict]:
             "RCLONE_SMB_PASS": str(_geheim_lesen(name, o["kennung"]).get("pass") or ""),
         })
         return f":smb:{o['freigabe']}/{o['unterordner']}", umgebung
+    passwort = str(_geheim_lesen(name, o["kennung"]).get("pass") or "")
+    if o["art"] == "webdav":
+        umgebung.update({
+            "RCLONE_WEBDAV_URL": o["adresse"],
+            "RCLONE_WEBDAV_VENDOR": o.get("anbieter") or "other",
+            "RCLONE_WEBDAV_USER": o["benutzer"],
+            "RCLONE_WEBDAV_PASS": passwort,
+        })
+        return f":webdav:{o['unterordner']}", umgebung
+    if o["art"] == "sftp":
+        umgebung.update({
+            "RCLONE_SFTP_HOST": o["wirt"],
+            "RCLONE_SFTP_PORT": str(o.get("port") or "22"),
+            "RCLONE_SFTP_USER": o["benutzer"],
+            "RCLONE_SFTP_PASS": passwort,
+        })
+        return f":sftp:{o['unterordner']}", umgebung
     raise SpeicherortFehler(f"Unbekannte Art: {o['art']!r}")
 
 
@@ -334,6 +365,11 @@ def _uebersetzen(z: str) -> str:
     klein = z.lower()
     if "logon failure" in klein or "status_logon_failure" in klein:
         return "Anmeldung an der NAS abgelehnt - Benutzername oder Passwort stimmt nicht."
+    if "401" in klein or "unauthorized" in klein or "unable to authenticate" in klein:
+        return ("Anmeldung abgelehnt - Benutzername oder Passwort stimmt nicht. Bei Nextcloud "
+                "mit zwei Schritten braucht es ein App-Passwort.")
+    if "x509" in klein or "certificate" in klein:
+        return "Das Zertifikat der Gegenseite gilt nicht - stimmt die Adresse?"
     if "bad_network_name" in klein:
         return "Diese Freigabe gibt es auf der NAS nicht."
     if "no such host" in klein:
