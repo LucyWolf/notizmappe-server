@@ -283,7 +283,10 @@ def zwei_schritte_stand(name: str) -> dict:
     mail = b.get("zweimail") or {}
     return {"an": bool(zwei.get("an")),
             "codes_uebrig": len(zwei.get("codes") or []) if zwei.get("an") else 0,
-            "mail": bool(mail.get("an")),
+            # Nur mit Adresse. Ohne eine kann der Code nirgends ankommen - und
+            # ein zweiter Schritt, den niemand erfuellen kann, ist kein Schutz,
+            # sondern eine verschlossene Tuer ohne Schluessel.
+            "mail": bool(mail.get("an") and b.get("email")),
             # Ohne Adresse im Profil kaeme der Code nirgends an - dann darf
             # die Oberflaeche den Schalter gar nicht erst anbieten.
             "mail_moeglich": bool(b.get("email"))}
@@ -940,8 +943,16 @@ def email_setzen(name: str, email: str) -> None:
         # Zwei Zugaenge mit derselben Adresse waeren beim Zuruecksetzen nicht
         # auseinanderzuhalten - dann bekaeme einer den Link fuer den anderen.
         for anderer, b in daten["benutzer"].items():
-            if anderer != name and email and b.get("email", "").lower() == email.lower():
+            if anderer != name and email and str(b.get("email") or "").lower() == email.lower():
                 raise BenutzerFehler("Diese Adresse ist schon bei einem anderen Zugang eingetragen")
+        # Die Adresse ist der zweite Schritt, wenn der Mailweg an ist. Sie
+        # einfach wegzunehmen hiesse: beim naechsten Anmelden fragt der Server
+        # nach einem Code, den er an niemanden mehr schicken kann. Wer die
+        # App nicht auch eingerichtet hat, kommt dann nicht mehr hinein.
+        if not email and ((daten["benutzer"][name].get("zweimail") or {}).get("an")):
+            raise BenutzerFehler(
+                "Der Code per Mail ist für diesen Zugang eingeschaltet - ohne Adresse "
+                "käme er nirgends an. Erst im Profil abschalten, dann die Adresse entfernen.")
         daten["benutzer"][name]["email"] = email
         daten["benutzer"][name].pop("rueck", None)      # alte Marken gelten nicht mehr
         _schreiben(daten)

@@ -839,6 +839,36 @@ pruefe("und er lässt hinein",
                        data={"code": _ziffern[0]}).headers.get("location") == "/")
 server.post.senden = _echt_senden
 
+# Die Adresse ist der zweite Schritt. Sie im Profil wegzunehmen, waehrend der
+# Mailweg an ist, hiesse: beim naechsten Anmelden fragt der Server nach einem
+# Code, den er an niemanden schicken kann. Wer die App nicht auch eingerichtet
+# hat, kommt dann nie wieder hinein - ausgesperrt vom eigenen Zugang.
+print("\nAdresse weg, Mailweg an: niemand sperrt sich damit aus")
+MZ.post("/zwei-schritte", json={"was": "aus"}, headers={"X-Notizmappe": "1"})
+a = MZ.post("/profil/email", json={"email": ""}, headers={"X-Notizmappe": "1"})
+pruefe("Die Adresse lässt sich nicht einfach entfernen",
+       a.status_code == 400 and "abschalten" in a.json().get("fehler", ""), a.text)
+pruefe("und sie steht noch da", server.nutzer.email_von("mailzwei") == "mailzwei@example.de")
+pruefe("Eine andere Adresse geht dagegen",
+       MZ.post("/profil/email", json={"email": "neu@example.de"},
+               headers={"X-Notizmappe": "1"}).status_code == 200)
+# Und wer schon in der Falle sitzt (Adresse von Hand aus der Datei), kommt
+# wieder hinein: ohne Adresse zaehlt der Mailweg nicht als zweiter Schritt.
+_d = server.nutzer._lesen()
+_d["benutzer"]["mailzwei"]["email"] = ""
+_d["benutzer"]["mailzwei"]["zweimail"] = {"an": True}
+server.nutzer._schreiben(_d)
+pruefe("Ein Zugang ohne Adresse zählt den Mailweg nicht",
+       server.nutzer.zwei_schritte_stand("mailzwei")["mail"] is False
+       and server.nutzer.zweiter_schritt_noetig("mailzwei") is False,
+       server.nutzer.zwei_schritte_stand("mailzwei"))
+pruefe("und kommt mit dem Passwort wieder hinein",
+       TestClient(server.app, follow_redirects=False).post(
+           "/anmelden", data={"name": "mailzwei", "passwort": "mailpasswort1"}
+       ).headers.get("location") == "/")
+server.nutzer.email_setzen("mailzwei", "mailzwei@example.de")
+MZ.post("/zwei-schritte", json={"was": "mail", "an": True}, headers={"X-Notizmappe": "1"})
+
 # Abschalten: der Mailweg geht eigens aus, und dann genuegt wieder das Passwort.
 MZ.post("/zwei-schritte", json={"was": "aus"}, headers={"X-Notizmappe": "1"})
 MZ.post("/zwei-schritte", json={"was": "mail", "an": False}, headers={"X-Notizmappe": "1"})

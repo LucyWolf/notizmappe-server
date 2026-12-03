@@ -120,6 +120,12 @@ const document = {
   createElement: (a) => new Knoten(a),
   getElementById: (id) => wurzel.alle().find((k) => k.id === id) || null,
   querySelector: (w) => {
+    // Seit Oberflaeche 1.2.65 fragt optionentafel() zuerst nach der eigenen
+    // Seite fuer die Servereinstellungen. Hier gibt es sie nicht - der
+    // Nachbau prueft die Ausweichstelle, also die alte Tafel. Dass beide
+    // Wege gehen, ist der Punkt: eine aeltere index.html hat die neue Seite
+    // nicht, und dann darf die Verwaltung nicht verschwinden.
+    if (w === '.dateiseite[data-punkt="serveroptionen"] .tafel') return null;
     if (w === '.dateiseite[data-punkt="optionen"]') return seite;
     throw new Error('unbekannter Waehler: ' + w);
   },
@@ -320,6 +326,32 @@ pruefe("window.Verwaltung.laden ebenso",
        "laden: () => verwaltungLaden()" in verwaltung)
 pruefe("und die umhuellte Fassung fuellt die Auswahlfelder",
        "await alt();" in verwaltung and "fuellen();" in verwaltung)
+
+print("\nDie Servereinstellungen haben eine eigene Seite")
+pruefe("optionentafel nimmt zuerst die eigene Seite",
+       verwaltung.index('data-punkt="serveroptionen"]') <
+       verwaltung.index('data-punkt="optionen"]'))
+pruefe("die alte Tafel bleibt die Ausweichstelle",
+       "#einstellungen .tafel" in verwaltung)
+pruefe("die Seite steht in der Vorlage",
+       'data-punkt="serveroptionen"' in (WURZEL / "desktop/app/oberflaeche/index.html")
+       .read_text(encoding="utf-8"))
+pruefe("ihr Punkt ist versteckt, bis ein Server da ist",
+       'data-punkt="serveroptionen" hidden' in (WURZEL / "desktop/app/oberflaeche/index.html")
+       .read_text(encoding="utf-8")
+       and "function seiteFreischalten" in verwaltung)
+
+# "Optionen" bleibt der Name der Seite, auf der die Einstellungen dieses
+# Rechners stehen - Daten, OneNote, Sperre, Schriften, Fenster. Die hatten
+# mit dem Server noch nie etwas zu tun; das Umbenennen aus 1.2.64 ist mit der
+# eigenen Serverseite hinfaellig geworden.
+pruefe("Die eigene Seite heisst weiter Optionen",
+       "<h2>Optionen</h2>" in (WURZEL / "desktop/app/oberflaeche/index.html")
+       .read_text(encoding="utf-8")
+       and "function seiteBenennen" not in verwaltung)
+pruefe("und die Serverseite hat ihre eigene Ueberschrift",
+       "<h2>Servereinstellungen</h2>" in (WURZEL / "desktop/app/oberflaeche/index.html")
+       .read_text(encoding="utf-8"))
 
 print("\nEinladen")
 pruefe("Rolle, Projekt und Gueltigkeit sind beschriftet",

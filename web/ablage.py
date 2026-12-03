@@ -374,7 +374,10 @@ def stand() -> dict:
     """Was die Oberflaeche anzeigt."""
     jetzt = lesen()
     if jetzt.get("art") == "ordner":
-        benutzt = datenordner_jetzt() == jetzt.get("pfad")
+        # Gegen den Ordner, in dem die Notizen bei dieser Einstellung wirklich
+        # liegen - also mit Unterordner. Der Vergleich gegen "pfad" allein sagte
+        # "nicht in Benutzung", obwohl der Server genau dort schrieb.
+        benutzt = datenordner_jetzt() == str(datenordner_fuer(jetzt))
         return {**jetzt, "eingehaengt": benutzt, "darf": True,
                 "ziel": datenordner_jetzt(), "meldung": _letzte_meldung()}
     return {

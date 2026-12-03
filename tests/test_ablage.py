@@ -173,6 +173,31 @@ pruefe("auch ein Ordner darf einen Unterordner haben",
        ablage.pruefen({"art": "ordner", "pfad": str(echt),
                        "unterordner": "x/y"}).get("unterordner") == "x/y")
 
+# Und dann muss der Stand ihn auch mitrechnen. Verglichen wurde gegen "pfad"
+# allein - mit Unterordner stand in der Oberflaeche "nicht in Benutzung",
+# obwohl der Server genau dort schrieb. Wer das liest, stellt noch einmal um
+# und sucht den Fehler an der falschen Stelle.
+print()
+print("Ein Ordner mit Unterordner gilt als in Benutzung")
+mit_unter = {"art": "ordner", "pfad": str(echt), "unterordner": "Notizmappe"}
+(echt / "Notizmappe").mkdir(parents=True, exist_ok=True)
+ablage.schreiben(mit_unter)
+_vorher = os.environ.get("NOTIZMAPPE_DATEN")
+os.environ["NOTIZMAPPE_DATEN"] = str(ablage.datenordner_fuer(mit_unter))
+stand_jetzt = ablage.stand()
+pruefe("der Server schreibt wirklich dort",
+       ablage.datenordner_jetzt() == str(echt / "Notizmappe"), ablage.datenordner_jetzt())
+pruefe("und der Stand sagt das auch", stand_jetzt["eingehaengt"] is True, stand_jetzt)
+pruefe("das Ziel steht mit Unterordner da",
+       stand_jetzt["ziel"] == str(echt / "Notizmappe"), stand_jetzt["ziel"])
+os.environ["NOTIZMAPPE_DATEN"] = str(echt)
+pruefe("ohne Unterordner gilt er nicht als in Benutzung",
+       ablage.stand()["eingehaengt"] is False, ablage.stand())
+if _vorher is None:
+    os.environ.pop("NOTIZMAPPE_DATEN", None)
+else:
+    os.environ["NOTIZMAPPE_DATEN"] = _vorher
+
 print()
 print("Die Ablage ist in Ordnung" if not fehler
       else f"{len(fehler)} FEHLER:\n - " + "\n - ".join(fehler))

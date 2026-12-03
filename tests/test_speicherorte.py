@@ -283,6 +283,49 @@ pruefe("auf der NAS ist nichts gelöscht", (NAS / "daten" / "Notizmappe" / "Vorh
 _, b = ruf(k, "baum")
 pruefe("Baum ist wieder der alte", "quellen" not in b)
 
+# Zwei Browser desselben Menschen, die gleichzeitig etwas umstellen: die
+# Zwischendatei hiess fest ".speicher.neu", also schrieben beide in dieselbe -
+# und einer ersetzte die Liste durch eine halb geschriebene. Dann sind alle
+# eigenen Speicher weg, obwohl nichts abgehaengt wurde.
+print()
+print("Gleichzeitig umstellen")
+import threading                                            # noqa: E402
+
+speicherorte._schreiben("lucy", {"aktiv": speicherorte.STANDARD, "standard_aus": False,
+                                 "orte": [{"kennung": "s11111111", "art": "smb",
+                                           "name": "Eins", "wirt": "nas",
+                                           "freigabe": "daten", "benutzer": "u",
+                                           "unterordner": "Notizmappe"}]})
+kaputt = []
+
+
+def _umstellen(wie):
+    for i in range(60):
+        speicherorte._schreiben("lucy", {
+            "aktiv": wie, "standard_aus": False,
+            "orte": [{"kennung": "s11111111", "art": "smb", "name": "Eins" + str(i),
+                      "wirt": "nas", "freigabe": "daten", "benutzer": "u",
+                      "unterordner": "Notizmappe"}]})
+        try:
+            roh = speicherorte._liste_datei("lucy").read_text(encoding="utf-8")
+            if not json.loads(roh).get("orte"):
+                kaputt.append("Liste leer")
+        except (OSError, ValueError) as f:
+            kaputt.append(str(f))
+
+
+faeden = [threading.Thread(target=_umstellen, args=(w,))
+          for w in (speicherorte.STANDARD, "s11111111")]
+for f_ in faeden:
+    f_.start()
+for f_ in faeden:
+    f_.join()
+pruefe("die Liste bleibt dabei lesbar", not kaputt, kaputt[:3])
+pruefe("und der Speicher steht noch drin", len(speicherorte.lesen("lucy")["orte"]) == 1,
+       speicherorte.lesen("lucy"))
+pruefe("keine Zwischendatei bleibt liegen",
+       not list(speicherorte._liste_datei("lucy").parent.glob(".speicher.*.neu")))
+
 print()
 print("ALLES GRUEN" if not fehler else f"{len(fehler)} Fehler: {fehler}")
 sys.exit(1 if fehler else 0)

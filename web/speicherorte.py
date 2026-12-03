@@ -189,7 +189,11 @@ def lesen(name: str) -> dict:
 
 def _schreiben(name: str, stand: dict) -> None:
     p = _liste_datei(name)
-    vorlaeufig = p.with_name(".speicher.neu")
+    # Eindeutig je Aufruf: zwei Browser desselben Menschen, die gleichzeitig
+    # etwas umstellen, schrieben sonst in dieselbe Zwischendatei - und einer
+    # ersetzte die Liste durch eine halb geschriebene. Dieselbe Falle wie bei
+    # aussehen.json.
+    vorlaeufig = p.with_name(f".speicher.{os.getpid()}.{threading.get_ident()}.neu")
     vorlaeufig.write_text(json.dumps(stand, ensure_ascii=False, indent=1), encoding="utf-8")
     os.replace(vorlaeufig, p)
 
