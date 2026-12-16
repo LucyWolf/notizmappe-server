@@ -4,6 +4,10 @@ name: Desktop-Fassung nachziehen
 # Deshalb sieht das hier taeglich nach, ob es dort ein neueres Release gibt,
 # zieht DESKTOP_VERSION nach und schiebt es - das baut dann das Image neu.
 # So muss niemand daran denken.
+#
+# Der Lauf startet oft Stunden spaeter als hier steht: geplante Laeufe stehen
+# auf den kostenlosen Runnern in der Warteschlange. Das ist normal und kein
+# Zeichen, dass jemand von Hand angestossen haette.
 
 on:
   schedule:
@@ -20,11 +24,44 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Angemeldet fragen, nicht anonym. Ohne Token laesst GitHub 60 Anfragen
+      # je Stunde und IP zu - und die IP teilt sich dieser Lauf mit allen
+      # anderen auf demselben Runner. War das Kontingent gerade aufgebraucht,
+      # kam 403, curl gab nichts zurueck und Python stolperte ueber die leere
+      # Antwort: ein Traceback, der nach kaputtem Code aussah, obwohl nur die
+      # Bremse zugeschlagen hatte (10.12., 11.12., 16.12.2026). Mit Token sind
+      # es 5000 je Stunde.
+      #
+      # Dazu drei Anlaeufe: ein Aussetzer bei GitHub soll den Lauf nicht gleich
+      # rot faerben, und eine Mail auslösen, der niemand mehr glaubt.
       - name: Neueste Desktop-Fassung holen
         id: f
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          NEU=$(curl -fsSL https://api.github.com/repos/LucyWolf/notizmappe/releases/latest \
-                 | python3 -c "import json,sys; print(json.load(sys.stdin)['tag_name'].lstrip('v'))")
+          set -euo pipefail
+          NEU=""
+          for versuch in 1 2 3; do
+            if NEU=$(gh release view --repo LucyWolf/notizmappe \
+                        --json tagName --jq '.tagName' 2>&1); then
+              break
+            fi
+            echo "Versuch $versuch hat nicht geklappt: $NEU"
+            NEU=""
+            sleep $((versuch * 15))
+          done
+          if [ -z "$NEU" ]; then
+            echo "::error::GitHub gibt das neueste Release von LucyWolf/notizmappe nicht heraus (drei Anläufe). Nichts geändert."
+            exit 1
+          fi
+          NEU=${NEU#v}
+          # Was hier herauskommt, landet in einer Datei und in einer
+          # Commit-Nachricht. Also erst nachsehen, dass es wirklich eine
+          # Fassungsnummer ist - und nichts, was eine Zeile Shell mitbringt.
+          if ! printf '%s' "$NEU" | grep -Eq '^[0-9]+(\.[0-9]+){0,3}$'; then
+            echo "::error::„$NEU“ sieht nicht wie eine Fassungsnummer aus - nichts geändert."
+            exit 1
+          fi
           ALT=$(tr -d ' \n' < DESKTOP_VERSION)
           echo "alt=$ALT" >> "$GITHUB_OUTPUT"
           echo "neu=$NEU" >> "$GITHUB_OUTPUT"
@@ -32,8 +69,15 @@ jobs:
 
       - name: Nachziehen
         if: steps.f.outputs.neu != steps.f.outputs.alt && steps.f.outputs.neu != ''
+        # Ueber die Umgebung, nicht als ${{ }} mitten im Skript: eingesetzt
+        # wird dort vor dem Ausfuehren, und ein Wert mit Anfuehrungszeichen
+        # oder Backticks waere dann Teil des Befehls statt ein Wert. Hier kommt
+        # er aus dem eigenen Repo, aber genau so entstehen diese Luecken.
+        env:
+          NEU: ${{ steps.f.outputs.neu }}
         run: |
-          printf '%s\n' "${{ steps.f.outputs.neu }}" > DESKTOP_VERSION
+          set -euo pipefail
+          printf '%s\n' "$NEU" > DESKTOP_VERSION
           # Und eine eigene Nummer dazu. Hier entsteht ein neues Image: eine
           # andere Oberflaeche steckt drin. Bliebe VERSION stehen, laege unter
           # derselben Nummer ein anderer Inhalt - und schlimmer: /fassung
@@ -43,7 +87,7 @@ jobs:
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
           git add DESKTOP_VERSION VERSION
-          git commit -m "Desktop-Fassung ${{ steps.f.outputs.neu }} nachgezogen (Server $FASSUNG)
+          git commit -m "Desktop-Fassung $NEU nachgezogen (Server $FASSUNG)
 
           Die Serverfassung benutzt die Oberflaeche des Desktop-Programms
           unveraendert. Zieht der Desktop weiter, muss der Server mitgehen -
